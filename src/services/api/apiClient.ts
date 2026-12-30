@@ -4,6 +4,8 @@ import i18n from '../../locales/i18n';
 import { getApiBaseURL } from '../../utils/serverConfig';
 import { SecureStorage } from '../secureStorage';
 import { getDeviceId } from '../../utils/deviceId';
+import { attachAppExperienceToAxios } from '@city-market/shared';
+import { appExperience } from '../../app/appExperience';
 
 let signOutCallback: (() => void) | null = null;
 export const setSignOutCallback = (fn: () => void) => { signOutCallback = fn; };
@@ -90,5 +92,9 @@ apiClient.interceptors.response.use(
     }
   },
 );
+
+// App Experience (MEM P1-18.7): X-App-* context headers (never used for authorization), and a
+// 503 app_unavailable becomes a localized message + a throttled config refresh.
+attachAppExperienceToAxios(apiClient, appExperience, { getLanguage: () => i18n.language });
 
 export default apiClient;

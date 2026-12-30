@@ -10,6 +10,8 @@ import Toast, { ToastConfigParams } from 'react-native-toast-message';
 import { useNotifications } from './src/hooks/useNotifications';
 import { AppType } from '@city-market/shared';
 import { NotificationBanner } from './src/components/common/NotificationBanner';
+import { AppExperienceProvider } from '@city-market/mobile-ui';
+import { appExperience } from './src/app/appExperience';
 
 // Restore the saved language (Arabic by default) and its layout direction.
 restoreLanguage();
@@ -28,14 +30,16 @@ const AppContent = () => {
 const App = () => {
   return (
     <SafeAreaProvider>
-      <AuthProvider>
-        <APIProvider>
-          <SocketProvider>
-            <AppContent />
-            <Toast config={toastConfig} topOffset={50} />
-          </SocketProvider>
-        </APIProvider>
-      </AuthProvider>
+      <AppExperienceProvider controller={appExperience}>
+        <AuthProvider>
+          <APIProvider>
+            <SocketProvider>
+              <AppContent />
+              <Toast config={toastConfig} topOffset={50} />
+            </SocketProvider>
+          </APIProvider>
+        </AuthProvider>
+      </AppExperienceProvider>
     </SafeAreaProvider>
   );
 };

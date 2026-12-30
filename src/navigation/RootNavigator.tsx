@@ -15,7 +15,15 @@ import {
 
 } from 'lucide-react-native';
 import { TouchableOpacity, View } from 'react-native';
-import { AppText as Text, BackIcon, palette } from '@city-market/mobile-ui';
+import {
+  AppText as Text,
+  BackIcon,
+  palette,
+  AppExperienceGate,
+  useAppExperience,
+} from '@city-market/mobile-ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ACTIVE_WORK_ROUTES, isJobsTabBlocked, syncCourierAppKey } from '../app/appExperience';
 import { theme } from '../theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -51,6 +59,10 @@ const MainTabNavigator = () => {
     queryFn: () => DeliveryService.getProfile(),
   });
   const isFreelance = profile?.courierType === 'FREELANCE';
+  // App Experience: no new freelance jobs while FREE_COURIER blocks new work (existing
+  // deliveries stay reachable through the Deliveries tab)
+  const { appKey, view } = useAppExperience();
+  const jobsBlocked = isJobsTabBlocked(appKey, view);
   useLocationHeartbeat(
     isFreelance && profile?.approvalStatus === 'APPROVED' && !!profile?.isAvailable,
   );
@@ -76,7 +88,7 @@ const MainTabNavigator = () => {
           ),
         }}
       />
-      {isFreelance && (
+      {isFreelance && !jobsBlocked && (
         <Tab.Screen
           name="Jobs"
           component={JobsScreen}
@@ -118,6 +130,23 @@ const MainTabNavigator = () => {
 
 const RootNavigator = () => {
   const { userToken, isLoading } = useAuth();
+  const { i18n } = useTranslation();
+  const insets = useSafeAreaInsets();
+  // App Experience: ready within 2 s (cached or NORMAL), so it fits inside the splash time
+  const { ready: appExperienceReady } = useAppExperience();
+  const [routeName, setRouteName] = React.useState<string | null>(null);
+  const trackRoute = React.useCallback(() => {
+    setRouteName(navigationRef.getCurrentRoute()?.name ?? null);
+  }, []);
+  const openActiveWork = React.useCallback(() => {
+    if (navigationRef.isReady()) {
+      (navigationRef as any).navigate('Courier', { screen: 'Tabs', params: { screen: 'Deliveries' } });
+    }
+  }, []);
+  // Signed out: back to the COURIER key (no FREE_COURIER state survives a sign-out)
+  React.useEffect(() => {
+    if (userToken == null) syncCourierAppKey(null);
+  }, [userToken]);
   const [showSplash, setShowSplash] = React.useState(true);
   const [termsAccepted, setTermsAccepted] = React.useState<boolean | null>(null);
 
@@ -139,16 +168,30 @@ const RootNavigator = () => {
     setTermsAccepted(true);
   };
 
-  if (showSplash || isLoading || termsAccepted === null) {
+  if (showSplash || isLoading || termsAccepted === null || !appExperienceReady) {
     return <SplashScreen />;
   }
 
+  const gate = (children: React.ReactNode, route: string | null) => (
+    <AppExperienceGate
+      routeName={route}
+      allowlist={ACTIVE_WORK_ROUTES}
+      language={i18n.language}
+      onOpenActiveWork={openActiveWork}
+      activeWorkAvailable={userToken != null}
+      topInset={insets.top}
+      bottomInset={insets.bottom}
+    >
+      {children}
+    </AppExperienceGate>
+  );
+
   if (!termsAccepted) {
-    return <TermsAndConditionsScreen onAccept={handleAcceptTerms} />;
+    return gate(<TermsAndConditionsScreen onAccept={handleAcceptTerms} />, null);
   }
 
-  return (
-    <NavigationContainer ref={navigationRef}>
+  return gate(
+    <NavigationContainer ref={navigationRef} onReady={trackRoute} onStateChange={trackRoute}>
       <Stack.Navigator
         screenOptions={({ navigation }) => ({
           headerShown: true,
@@ -178,7 +221,8 @@ const RootNavigator = () => {
           />
         )}
       </Stack.Navigator>
-    </NavigationContainer>
+    </NavigationContainer>,
+    routeName,
   );
 };
 
@@ -208,6 +252,11 @@ const CourierGate = () => {
     // 404 just means "no profile yet"; don't retry it
     retry: (count, err: any) => err?.response?.status !== 404 && count < 2,
   });
+
+  // App Experience key follows the server's profile: FREELANCE → FREE_COURIER, else COURIER
+  React.useEffect(() => {
+    syncCourierAppKey(profile ?? null);
+  }, [profile]);
 
   const notFound = (error as any)?.response?.status === 404;
   const state: GateState = isLoading
